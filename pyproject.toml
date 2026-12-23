@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "foreclosure-finder"
+description = "Find upcoming foreclosure auctions and track them in a spreadsheet"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = ["openpyxl>=3.1", "PyYAML>=6.0", "requests>=2.31"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+foreclosure-finder = "foreclosure_finder.cli:main"
+
+[tool.setuptools]
+packages = ["foreclosure_finder"]
+
+[tool.setuptools.package-data]
+foreclosure_finder = ["config.example.yaml"]
+
+[tool.setuptools.dynamic]
+version = {attr = "foreclosure_finder.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

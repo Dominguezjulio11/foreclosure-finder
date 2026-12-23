@@ -1,0 +1,216 @@
+# foreclosure-finder settings.
+#
+# This file is also the list of defaults: delete any line you do not need and
+# the value shown here still applies. `null` means "no limit" and `[]` means
+# "any". Check your edits with:  foreclosure-finder check
+
+filters:
+  # --- where ---
+  states: []                  # only these, e.g. [TX, GA]. Fewer states = a faster run
+  excluded_states: []         # never these
+  counties: []                # e.g. [Harris, Dallas]
+  cities: []
+  zip_codes: []               # quote them: ["77002", "07030"]
+
+  # --- the auction ---
+  days_out_min: null          # days from today until the auction
+  days_out_max: 60
+  require_value: true         # false = keep houses that have no value estimate
+  require_opening_bid: false  # true = drop listings with no published bid (most have none)
+
+  listing_statuses: [SALE_PENDING, SALE_PENDING_CLEARED]  # the site's codes for "still on"
+  placeholder_bid_max: 1000   # a "bid" this low hides a reserve, so it is not used as a bid
+
+  # --- the numbers (dollars) ---
+  value_min: null
+  value_max: null
+  margin_min: null            # margin = value - opening bid; checked when a bid is published
+  margin_max: null
+  tolerance_pct: 0            # widen the value/margin limits by this % after values are cross-checked
+  max_value_spread_pct: null  # drop a house when the value sources disagree by more than this %
+  min_equity_pct: null        # checked only when the listing publishes the debt
+
+  # --- the house ---
+  property_types: []          # only these, e.g. [SINGLE_FAMILY_HOME, CONDOMINIUM_UNIT, DUPLEX_BUILDING]
+  excluded_property_types: [] # e.g. [LAND, COMMERCIAL]
+  occupancy: any              # any | vacant | occupied
+  beds_min: null              # a house with the detail missing is kept, not dropped
+  baths_min: null
+  sqft_min: null
+  sqft_max: null
+  year_built_min: null
+
+  # --- the owner ---
+  require_owner: false        # true = drop houses with no owner name
+  exclude_entity_owners: false  # true = drop houses owned only by a company, trust, bank...
+  entity_words: [LLC, L.L.C, INC, LTD, LP, LLP, CORP, CORPORATION, COMPANY, TRUST, TRUSTEE, BANK,
+                 CREDIT UNION, MORTGAGE, HOA, ASSOCIATION, PROPERTIES, HOLDINGS, INVESTMENTS,
+                 PARTNERS, VENTURES, GROUP, ESTATE, CITY OF, COUNTY OF]
+
+  # --- your own rules ---
+  # A house must pass every one. See "Formulas" below for what you can write.
+  #   rules:
+  #     - margin >= 0.3 * value
+  #     - county in ["Harris", "Dallas"] or beds >= 4
+  rules: []
+  rules_missing_data: keep    # keep | drop a house when a rule needs data it does not have
+
+valuation:
+  # median | mean | lowest | highest | auction | zillow
+  # value_min and value_max are checked twice: on the auction site's own value, then
+  # on the final one. Write your own Value metric (below) to skip the first check.
+  method: median
+  offer_pct: null             # max offer = value x this % - repairs. Offers stay blank until set
+  repair_cost: 0              # flat repair estimate per house
+  repair_cost_per_sqft: null  # set a number to use sqft x this instead (flat cost if sqft is unknown)
+  fee: 0                      # suggested offer = max offer - this
+
+# --- Formulas ---------------------------------------------------------------
+# metrics, flags and filters.rules share one simple language:
+#   math          + - * / ( )              value * 0.8 - 20000
+#   comparisons   < <= > >= == != in       state in ["TX", "GA"]
+#   logic         and, or, not, x if y else z
+#   functions     min, max, abs, round, missing      missing(opening_bid)
+# Inside { }, put quotes around a formula that contains a comma, [ or {.
+# `foreclosure-finder columns` lists every name you can use, and your own
+# columns work too: "Lot Size" is written lot_size. A result that
+# needs missing data is left blank.
+
+# Your own numbers, each with its own column. They can use each other: "Price per
+# Sqft" is written price_per_sqft. Use a built-in name (Value,
+# Value Spread %, Margin, Loan Margin, Est. Equity %, Max Offer, Suggested
+# Offer) to replace its math with yours. format: number | money | percent | text | link
+# (percent only sets the look: write margin / value * 100 to get 40 for 40%)
+#   metrics:
+#     - {name: Price per Sqft, formula: value / sqft, format: money}
+#     - {name: Max Offer, formula: value * 0.8 - sqft * 15, format: money}
+metrics: []
+
+# Labels for the Flags column. Add, remove, rename or change any of them.
+flags:
+  - {name: NO BID,           when: missing(opening_bid) and missing(nominal_bid)}
+  - {name: PLACEHOLDER BID,  when: nominal_bid > 0}
+  - {name: ONE VALUE SOURCE, when: value_sources < 2}
+  - {name: VALUES DIFFER,    when: value_spread_pct > 25}
+  - {name: OWNER UNKNOWN,    when: missing(owner)}
+  - {name: VACANT,           when: occupancy == "VACANT"}
+
+sources:
+  auction_com: true           # false = use only houses from your plugins (see `find`)
+  listing_details: true       # sales history, assessed value, taxes, trustee, published debt
+  zillow: true                # second opinion on value (about 10 seconds per house)
+
+scan:
+  max_pages: 40               # 200 listings per page; a warning tells you if this was too low
+  max_new_per_run: 50         # how many new houses one run adds; null = all that match
+  new_first: [Auction Date]   # which come first; "-Sqft" = largest first. Listing data only
+  delay_seconds: [3, 6]       # random wait between requests; please keep this polite
+  timeout_seconds: 45
+  product_type: resi_ft       # auction.com's code for residential foreclosure sales
+  user_agent: null            # how requests identify themselves; null = this tool's name
+
+output:
+  workbook: output/prospects.xlsx   # relative paths start at this config file's folder
+  sheet: Prospects                  # tab names; change them whenever you like
+  archive_sheet: Archive
+  run_log_sheet: null               # e.g. Run Log, for one line of counts per run
+  csv: null                         # e.g. output/prospects.csv to also write a CSV
+  backups: 8                        # copies of the previous workbook to keep (0 = none)
+
+  # What happens to a row whose auction is no longer inside days_out_min..max:
+  #   new = archive it only if nobody has worked it, all = always archive, none = never
+  archive_outside_window: new
+
+  # Columns, in order. `foreclosure-finder columns` lists every built-in one.
+  # Any other name becomes your own column: it starts blank, and whatever you
+  # type in it survives every run. Status, Address, Zip and Listing Id are always
+  # included, because they are how a run finds its way back to a row.
+  columns:
+    - Status
+    - Owner
+    - Phone
+    - Address
+    - City
+    - State
+    - Zip
+    - Days Out
+    - Auction Date
+    - Opening Bid
+    - Value
+    - Margin
+    - Max Offer
+    - Suggested Offer
+    - Flags
+    - Notes
+    - Last Sale Price
+    - Last Sale Date
+    - Assessed Value
+    - Est. Debt
+    - Est. Equity %
+    - Occupancy
+    - Type
+    - Beds
+    - Baths
+    - Sqft
+    - Year Built
+    - County
+    - APN
+    - Lender
+    - Auction Value
+    - Zestimate
+    - Value Spread %
+    - Loan Principal
+    - Listing Status
+    - Sales History
+    - Rent Estimate
+    - Annual Tax
+    - Trustee
+    - Trustee Phone
+    - Auction Link
+    - Zillow Link
+    - Report PDF
+    - Listing Id
+    - Date Added
+    - Last Seen
+
+  # Change how a column looks and behaves. All parts are optional.
+  #   column_options:
+  #     Zestimate: {title: Zillow Value, width: 18}
+  #     Notes: {title: Remarks}
+  #     Owner: {refresh: found}
+  # format:  text | number | money | percent | link
+  # refresh: never  = what is on the sheet stays; a run only fills blanks
+  #          found  = replaced when a run finds a value
+  #          always = replaced by every run, even with a blank
+  column_options: {}
+
+  # The wording a run uses. null = say nothing. These go in Flags, on houses you
+  # are working:
+  labels:
+    outside_filters: OUTSIDE YOUR FILTERS
+    not_scheduled: NOT SCHEDULED
+    not_found: NOT IN LAST SEARCH
+    # Reasons on the Archive sheet.
+    gone: no longer listed, or no longer matches your filters
+    rejected: no longer matches your filters
+    outside_window: auction date is outside your window
+
+  # Row order within each status. "-Margin" puts the largest first.
+  sort: [Auction Date, State, Address]
+
+  # The Status dropdown. `on_run` decides what the next run does with a row:
+  #   new     = nobody has worked it; archived when it drops off the site
+  #   keep    = always stays, and is refreshed even outside your filters
+  #   archive = moved to the Archive sheet and never added again
+  # The first `new` status is given to fresh rows. If you rename a status, change
+  # it on the rows you already have too. Rows are grouped in this order.
+  statuses:
+    - {name: INTERESTED, on_run: keep,    color: DFF2E1}
+    - {name: CONTACTED,  on_run: keep,    color: FFF4CC}
+    - {name: NEW,        on_run: new,     color: E8EEF7}
+    - {name: CLOSED,     on_run: archive, color: E5E5E5}
+
+# Your own Python files, for anything the settings above cannot do: extra
+# filters, extra data sources, sending the results somewhere.
+# See examples/plugin_example.py.
+plugins: []
